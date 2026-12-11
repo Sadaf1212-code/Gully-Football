@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ANIMATION_CONFIG, ASSET_PATHS } from '../config/animation';
+import { PLAYER_TUNING } from '../config/players';
 import { PLAYER_VIEW_CONFIG as C } from '../config/playerView';
 import type { PlayerState, TeamId } from '../sim/player';
 import { createPlayerAnimator, type PlayerAnimator } from './animator';
@@ -180,14 +181,72 @@ export function updatePlayerView(view: PlayerView, player: PlayerState): void {
 
   const speed = Math.hypot(player.vel.x, player.vel.y);
   if (player.slideTimer > 0) {
-    view.bodyGroup.rotation.x = C.motion.slideTilt;
-    view.bodyGroup.position.y = 0.22;
-    view.rightLeg.rotation.x = -0.35;
-    view.leftLeg.rotation.x = 0.35;
+    const progress = Math.min(1, Math.max(0, 1 - player.slideTimer / PLAYER_TUNING.slideDuration));
+    if (progress < C.motion.slideAirborneRatio) {
+      const airT = progress / C.motion.slideAirborneRatio;
+      const ease = airT * airT * (3 - 2 * airT);
+      view.bodyGroup.position.y =
+        C.motion.slideGroundY * ease + Math.sin(airT * Math.PI) * C.motion.slideAirborneHeight;
+      view.bodyGroup.rotation.x = C.motion.slideTilt * ease;
+      view.bodyGroup.rotation.z = C.motion.slideRoll * ease;
+      view.rightLeg.rotation.x = -0.55 * ease;
+      view.leftLeg.rotation.x = 0.45 * ease;
+      view.leftArm.rotation.x = 0.65 * ease;
+      view.rightArm.rotation.x = -0.4 * ease;
+      view.leftArm.rotation.z = 0.35 * ease;
+      view.rightArm.rotation.z = -0.35 * ease;
+    } else {
+      const groundT =
+        (progress - C.motion.slideAirborneRatio) / (1 - C.motion.slideAirborneRatio);
+      view.bodyGroup.position.y = C.motion.slideGroundY;
+      view.bodyGroup.rotation.x = C.motion.slideTilt;
+      view.bodyGroup.rotation.z = C.motion.slideRoll;
+      view.rightLeg.rotation.x = -0.55 + Math.sin(groundT * Math.PI) * 0.12;
+      view.leftLeg.rotation.x = 0.45 - groundT * 0.15;
+      view.leftArm.rotation.x = 0.65 - groundT * 0.25;
+      view.rightArm.rotation.x = -0.4 + groundT * 0.2;
+      view.leftArm.rotation.z = 0.35;
+      view.rightArm.rotation.z = -0.35;
+    }
     return;
   }
 
-  view.bodyGroup.rotation.x = player.getUpTimer > 0 ? -0.45 * (player.getUpTimer / C.motion.getUpDuration) : 0;
+  if (player.getUpTimer > 0) {
+    const progress = Math.min(
+      1,
+      Math.max(0, 1 - player.getUpTimer / PLAYER_TUNING.slideGetUpDuration),
+    );
+    if (progress < C.motion.slideSprawlRatio) {
+      const sprawlT = progress / C.motion.slideSprawlRatio;
+      view.bodyGroup.position.y = C.motion.slideGroundY;
+      view.bodyGroup.rotation.x = C.motion.slideTilt;
+      view.bodyGroup.rotation.z = C.motion.slideRoll * (1 - sprawlT * 0.3);
+      view.rightLeg.rotation.x = -0.45 * (1 - sprawlT * 0.4);
+      view.leftLeg.rotation.x = 0.3 * (1 - sprawlT * 0.4);
+      view.leftArm.rotation.x = 0.4 * (1 - sprawlT * 0.3);
+      view.rightArm.rotation.x = -0.2 * (1 - sprawlT * 0.3);
+      view.leftArm.rotation.z = 0.35 * (1 - sprawlT * 0.2);
+      view.rightArm.rotation.z = -0.35 * (1 - sprawlT * 0.2);
+    } else {
+      const standT = (progress - C.motion.slideSprawlRatio) / (1 - C.motion.slideSprawlRatio);
+      const ease = standT * standT * (3 - 2 * standT);
+      view.bodyGroup.position.y = C.motion.slideGroundY * (1 - ease);
+      view.bodyGroup.rotation.x = C.motion.slideTilt * (1 - ease);
+      view.bodyGroup.rotation.z = C.motion.slideRoll * 0.7 * (1 - ease);
+      view.rightLeg.rotation.x = -0.27 * (1 - ease);
+      view.leftLeg.rotation.x = 0.18 * (1 - ease);
+      view.leftArm.rotation.x = 0.28 * (1 - ease);
+      view.rightArm.rotation.x = -0.14 * (1 - ease);
+      view.leftArm.rotation.z = 0.28 * (1 - ease);
+      view.rightArm.rotation.z = -0.28 * (1 - ease);
+    }
+    return;
+  }
+
+  view.bodyGroup.rotation.x = 0;
+  view.bodyGroup.rotation.z = 0;
+  view.leftArm.rotation.z = 0;
+  view.rightArm.rotation.z = 0;
   const isRunning = speed >= C.motion.runThresholdSpeed;
   view.phase += dt * (isRunning ? speed * C.motion.runCycleRate : C.motion.idleRate);
 

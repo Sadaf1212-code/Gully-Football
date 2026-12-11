@@ -89,7 +89,7 @@ describe('slide tackle', () => {
     expect(pMid.vel.x).toBeLessThan(pStart.vel.x);
 
     // After slideDuration expires, player enters getUpTimer
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 25; i++) {
       match = stepMatch(match, { p1: emptyCommand() }, STEP_SECONDS);
     }
     const pAfter = match.players[0];
