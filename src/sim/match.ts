@@ -295,21 +295,22 @@ export function stepMatch(
     }
 
     if (step.shootPowerRatio !== null) {
-      ball = applyShot(ball, player.id, step.aimDir, step.shootPowerRatio, cfg.shotPower);
+      ball = applyShot(ball, player, step.aimDir, step.shootPowerRatio, cfg.shotPower);
       players[i] = withCooldowns(player, PLAYER_TUNING.kickCooldown);
       kickedPlayerId = player.id;
       break;
     }
 
     if (step.oneTwoTriggered) {
-      ball = { ...ball, vel: { x: step.aimDir.x * PLAYER_TUNING.oneTwoPassSpeed, y: step.aimDir.y * PLAYER_TUNING.oneTwoPassSpeed }, vz: 0, lastTouchPlayerId: player.id };
+      const passDir = findPassTargetDir(player, step.aimDir, players);
+      ball = { ...ball, vel: { x: passDir.x * PLAYER_TUNING.oneTwoPassSpeed, y: passDir.y * PLAYER_TUNING.oneTwoPassSpeed }, vz: 0, lastTouchPlayerId: player.id };
       players[i] = { ...withCooldowns(player, PLAYER_TUNING.kickCooldown), oneTwoBoostTimer: 0.9 };
       kickedPlayerId = player.id;
       break;
     }
 
     if (step.passTriggered) {
-      ball = applyPass(ball, player.id, step.aimDir);
+      ball = applyPass(ball, player, step.aimDir, players);
       players[i] = withCooldowns(player, PLAYER_TUNING.kickCooldown);
       kickedPlayerId = player.id;
       break;
@@ -508,18 +509,54 @@ function withCooldowns(player: PlayerState, cooldown: number): PlayerState {
   return { ...player, kickCooldown: cooldown, dribbleCooldown: cooldown };
 }
 
-function applyPass(ball: BallState, playerId: string, dir: Vec2): BallState {
+function findPassTargetDir(
+  player: PlayerState,
+  aimDir: Vec2,
+  players: readonly PlayerState[],
+): Vec2 {
+  let bestDir: Vec2 | null = null;
+  let bestScore = -Infinity;
+
+  for (const mate of players) {
+    if (mate.team !== player.team || mate.id === player.id) continue;
+    const dx = mate.pos.x - player.pos.x;
+    const dy = mate.pos.y - player.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.5) continue;
+
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const dot = nx * aimDir.x + ny * aimDir.y;
+    if (dot < 0.15) continue;
+
+    const score = dot - dist * 0.015;
+    if (score > bestScore) {
+      bestScore = score;
+      bestDir = { x: nx, y: ny };
+    }
+  }
+
+  return bestDir ?? aimDir;
+}
+
+function applyPass(
+  ball: BallState,
+  player: PlayerState,
+  dir: Vec2,
+  players: readonly PlayerState[],
+): BallState {
+  const passDir = findPassTargetDir(player, dir, players);
   return {
     ...ball,
-    vel: { x: dir.x * PLAYER_TUNING.passSpeed, y: dir.y * PLAYER_TUNING.passSpeed },
+    vel: { x: passDir.x * PLAYER_TUNING.passSpeed, y: passDir.y * PLAYER_TUNING.passSpeed },
     vz: 0,
-    lastTouchPlayerId: playerId,
+    lastTouchPlayerId: player.id,
   };
 }
 
 function applyShot(
   ball: BallState,
-  playerId: string,
+  player: PlayerState,
   dir: Vec2,
   powerRatio: number,
   maxShotPower: number,
@@ -529,15 +566,31 @@ function applyShot(
   const vz =
     PLAYER_TUNING.shootMinLoft +
     (PLAYER_TUNING.shootMaxLoft - PLAYER_TUNING.shootMinLoft) * powerRatio;
+
+  const targetGoalX = player.team === 'home' ? PITCH.length / 2 : -PITCH.length / 2;
+  const rawHash = Math.sin(
+    ball.pos.x * 12.9898 + ball.pos.y * 78.233 + player.pos.x * 43.17 + powerRatio * 91.7,
+  );
+  const roll = (rawHash + 1) * 0.5; // deterministic [0, 1]
+
+  let shotDir = dir;
+  if (roll < PLAYER_TUNING.shotGoalAssistChance) {
+    const goalHalfW = 1.6;
+    const targetY = Math.max(-goalHalfW, Math.min(goalHalfW, dir.y * goalHalfW + rawHash * 0.4));
+    const gx = targetGoalX - ball.pos.x;
+    const gy = targetY - ball.pos.y;
+    const gMag = Math.hypot(gx, gy) || 1;
+    shotDir = { x: gx / gMag, y: gy / gMag };
+  }
+
   const spread = PLAYER_TUNING.shotSpreadMaxRad * powerRatio * powerRatio;
-  const seed = Math.sin(ball.pos.x * 12.9898 + ball.pos.y * 78.233 + dir.x * 37.719);
-  const angleOffset = spread > 0 ? seed * spread : 0;
-  const baseAngle = Math.atan2(dir.y, dir.x) + angleOffset;
+  const angleOffset = spread > 0 && roll >= PLAYER_TUNING.shotGoalAssistChance ? rawHash * spread : 0;
+  const baseAngle = Math.atan2(shotDir.y, shotDir.x) + angleOffset;
   return {
     ...ball,
     vel: { x: Math.cos(baseAngle) * speed, y: Math.sin(baseAngle) * speed },
     vz,
-    lastTouchPlayerId: playerId,
+    lastTouchPlayerId: player.id,
   };
 }
 

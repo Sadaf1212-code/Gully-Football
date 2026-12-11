@@ -35,6 +35,7 @@ export interface PlayerTuning {
   shootMinLoft: number;
   shootMaxLoft: number;
   shotSpreadMaxRad: number;
+  shotGoalAssistChance: number;
   tackleReach: number;
   tackleSpeed: number;
   tackleKnockSpeed: number;
@@ -94,6 +95,7 @@ export const PLAYER_TUNING: PlayerTuning = {
   shootMinLoft: 0.5,
   shootMaxLoft: 4.5,
   shotSpreadMaxRad: 0.14,
+  shotGoalAssistChance: 0.8,
   tackleReach: 1.5,
   tackleSpeed: 9,
   tackleKnockSpeed: 8,
